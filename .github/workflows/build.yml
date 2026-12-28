@@ -1,0 +1,39 @@
+name: Build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.9'
+      - run: unzip -o my-launcher.zip
+      - run: gradle assembleDebug
+        working-directory: Launcher
+      - uses: actions/upload-artifact@v6
+        with:
+          name: launcher-apk
+          path: Launcher/app/build/outputs/apk/debug/*.apk
+
+  iso:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v5
+      - run: HOME=/root bash build-my-os.sh
+      - run: mkdir -p out && cp /root/my-os/*.iso out/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: my-os-iso
+          path: out/*.iso
+          compression-level: 0
