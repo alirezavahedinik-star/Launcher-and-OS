@@ -10,7 +10,7 @@ mkdir -p ~/my-os && cd ~/my-os
 lb config \
   --distribution trixie \
   --architectures amd64 \
-  --archive-areas "main contrib non-free-firmware" \
+  --archive-areas "main contrib non-free non-free-firmware" \
   --iso-volume "SimorghOS" \
   --bootappend-live "boot=live components quiet splash locales=fa_IR.UTF-8 keyboard-layouts=us,ir timezone=Asia/Tehran"
 
@@ -21,6 +21,13 @@ fonts-noto-core
 firmware-linux
 firmware-iwlwifi
 firmware-realtek
+firmware-amd-graphics
+firmware-atheros
+firmware-intel-graphics
+firmware-sof-signed
+firmware-nvidia-gsp
+intel-microcode
+amd64-microcode
 network-manager-gnome
 firefox-esr
 firefox-esr-l10n-fa
@@ -67,6 +74,9 @@ im-config
 plymouth
 plymouth-themes
 librsvg2-bin
+os-prober
+python3
+pulseaudio-utils
 LIST
 
 mkdir -p config/includes.chroot/etc/fonts
@@ -125,6 +135,7 @@ sprite.SetX(Window.GetWidth() / 2 - logo.GetWidth() / 2);
 sprite.SetY(Window.GetHeight() / 2 - logo.GetHeight() / 2);
 S
 echo 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"' > config/includes.chroot/etc/default/grub.d/simorgh.cfg
+echo 'GRUB_DISABLE_OS_PROBER=false' >> config/includes.chroot/etc/default/grub.d/simorgh.cfg
 cat > config/hooks/normal/9100-bootlogo.hook.chroot <<'HOOK'
 #!/bin/sh
 set -e
@@ -134,6 +145,34 @@ plymouth-set-default-theme simorgh
 update-initramfs -u
 HOOK
 chmod +x config/hooks/normal/9100-bootlogo.hook.chroot
+
+mkdir -p config/includes.chroot/usr/share/sounds config/includes.chroot/etc/xdg/autostart config/hooks/normal
+cat > config/hooks/normal/9200-sound.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+python3 - /usr/share/sounds/simorgh-startup.wav <<'PY'
+import wave, math, struct, sys
+r = 44100
+buf = [0.0] * int(r * 2.6)
+for i, f in enumerate([392.0, 523.25, 659.25, 783.99]):
+    start = int(i * 0.22 * r)
+    for n in range(start, len(buf)):
+        t = (n - start) / r
+        env = min(1, t / 0.02) * math.exp(-2.2 * t) * min(1, (len(buf) - n) / 2000)
+        buf[n] += 0.22 * env * (math.sin(2*math.pi*f*t) + 0.3*math.sin(4*math.pi*f*t))
+w = wave.open(sys.argv[1], 'wb')
+w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x)) * 32767)) for x in buf))
+w.close()
+PY
+HOOK
+chmod +x config/hooks/normal/9200-sound.hook.chroot
+cat > config/includes.chroot/etc/xdg/autostart/simorgh-sound.desktop <<'D'
+[Desktop Entry]
+Type=Application
+Name=Simorgh Startup Sound
+Exec=sh -c "sleep 2; paplay /usr/share/sounds/simorgh-startup.wav"
+D
 
 lb build
 echo "ISO ready: $(pwd)/live-image-amd64.hybrid.iso"
