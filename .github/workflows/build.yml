@@ -28,7 +28,14 @@ jobs:
     container:
       image: debian:trixie
       options: --privileged
+      volumes:
+        - /usr:/host/usr
+        - /opt:/host/opt
     steps:
+      - name: Free disk space
+        run: |
+          rm -rf /host/usr/local/lib/android /host/usr/share/dotnet /host/usr/share/swift /host/usr/local/.ghcup /host/opt/ghc /host/opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: actions/checkout@v5
       - run: HOME=/root bash build-my-os.sh
       - run: mkdir -p out && cp /root/my-os/*.iso out/
@@ -37,3 +44,4 @@ jobs:
           name: my-os-iso
           path: out/*.iso
           compression-level: 0
+
