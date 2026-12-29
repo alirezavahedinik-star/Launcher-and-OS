@@ -77,6 +77,52 @@ librsvg2-bin
 os-prober
 python3
 pulseaudio-utils
+kdeconnect
+gnome-calls
+python3-gi
+gir1.2-gtk-3.0
+picom
+xfconf
+openvpn
+network-manager-openvpn-gnome
+wireguard
+network-manager-openconnect-gnome
+dbus-bin
+gnome-session-canberra
+libcanberra-gtk3-module
+alsa-utils
+gvfs
+gvfs-backends
+guvcview
+gthumb
+v4l-utils
+zenity
+libnotify-bin
+bluetooth
+bluez
+blueman
+firefox-esr-l10n-it
+firefox-esr-l10n-hi-in
+firefox-esr-l10n-nl
+firefox-esr-l10n-pl
+firefox-esr-l10n-sv-se
+firefox-esr-l10n-id
+firefox-esr-l10n-uk
+firefox-esr-l10n-vi
+firefox-esr-l10n-th
+firefox-esr-l10n-he
+firefox-esr-l10n-el
+libreoffice-l10n-it
+libreoffice-l10n-hi
+libreoffice-l10n-nl
+libreoffice-l10n-pl
+libreoffice-l10n-sv
+libreoffice-l10n-id
+libreoffice-l10n-uk
+libreoffice-l10n-vi
+libreoffice-l10n-th
+libreoffice-l10n-he
+libreoffice-l10n-el
 LIST
 
 mkdir -p config/includes.chroot/etc/fonts
@@ -171,8 +217,416 @@ cat > config/includes.chroot/etc/xdg/autostart/simorgh-sound.desktop <<'D'
 [Desktop Entry]
 Type=Application
 Name=Simorgh Startup Sound
-Exec=sh -c "sleep 2; paplay /usr/share/sounds/simorgh-startup.wav"
+Exec=sh -c "sleep 2; paplay /usr/share/sounds/simorgh-signin.wav"
 D
+
+mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/xdg/autostart
+cat > config/includes.chroot/usr/local/bin/simorgh-island <<'ISLAND'
+#!/usr/bin/env python3
+import datetime as dt, glob, sys
+
+def jalali(d):
+    gm, gd, gy = d.month, d.day, d.year
+    cum = [0,31,59,90,120,151,181,212,243,273,304,334]
+    y2 = gy + 1 if gm > 2 else gy
+    days = 355666 + 365*gy + (y2+3)//4 - (y2+99)//100 + (y2+399)//400 + gd + cum[gm-1]
+    jy = -1595 + 33*(days//12053); days %= 12053
+    jy += 4*(days//1461); days %= 1461
+    if days > 365:
+        jy += (days-1)//365; days = (days-1) % 365
+    if days < 186: return jy, 1 + days//31, 1 + days % 31
+    return jy, 7 + (days-186)//30, 1 + (days-186) % 30
+
+def hijri(d):  # tabular calendar, may differ by a day from moon sighting
+    days = d.toordinal() - dt.date(622, 7, 19).toordinal()
+    y = (30*days + 10646) // 10631
+    start = lambda y, m: 354*(y-1) + (3+11*y)//30 + (59*(m-1)+1)//2
+    m = max(m for m in range(1, 13) if start(y, m) <= days)
+    return y, m, days - start(y, m) + 1
+
+FA = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
+J = 'فروردین اردیبهشت خرداد تیر مرداد شهریور مهر آبان آذر دی بهمن اسفند'.split()
+H = 'محرم|صفر|ربیع‌الاول|ربیع‌الثانی|جمادی‌الاول|جمادی‌الثانی|رجب|شعبان|رمضان|شوال|ذی‌القعده|ذی‌الحجه'.split('|')
+W = 'دوشنبه سه‌شنبه چهارشنبه پنجشنبه جمعه شنبه یکشنبه'.split()
+
+def dates(d):
+    jy, jm, jd = jalali(d); hy, hm, hd = hijri(d)
+    return [f'{W[d.weekday()]} {jd} {J[jm-1]} {jy}'.translate(FA),
+            f'{hd} {H[hm-1]} {hy}'.translate(FA), d.strftime('%d %B %Y')]
+
+if '--test' in sys.argv:
+    print(*dates(dt.date(2026, 12, 29)), sep='\n'); sys.exit()
+
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, Gdk, GLib
+
+win = Gtk.Window(decorated=False, skip_taskbar_hint=True, skip_pager_hint=True)
+win.set_keep_above(True); win.stick(); win.set_opacity(0.75); win.set_accept_focus(False)
+button = Gtk.Button()
+label = Gtk.Label(justify=Gtk.Justification.CENTER)
+button.add(label); win.add(button)
+css = Gtk.CssProvider()
+css.load_from_data(b'window{background:#000} button{background:#000;border:0;box-shadow:none;padding:3px 24px} label{color:#fff}')
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, 600)
+expanded = False
+
+def update(*_):
+    now = dt.datetime.now()
+    text = now.strftime('%H:%M').translate(FA)
+    if expanded:
+        text += '\n' + '\n'.join(dates(now.date()))
+        for f in glob.glob('/sys/class/power_supply/BAT*/capacity'):
+            with open(f) as h: text += '\n' + f'باتری {h.read().strip()}٪'.translate(FA)
+    label.set_text(text)
+    win.resize(1, 1)
+    GLib.idle_add(place)
+    return True
+
+def place():
+    display = Gdk.Display.get_default()
+    g = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
+    win.move(g.x + (g.width - win.get_size()[0]) // 2, g.y + 2)
+    return False
+
+def toggle(*_):
+    global expanded
+    expanded = not expanded
+    update()
+
+button.connect('clicked', toggle)
+win.show_all(); update()
+GLib.timeout_add_seconds(5, update)
+Gtk.main()
+ISLAND
+chmod +x config/includes.chroot/usr/local/bin/simorgh-island
+cat > config/includes.chroot/etc/xdg/autostart/simorgh-island.desktop <<'D'
+[Desktop Entry]
+Type=Application
+Name=Simorgh Island
+Exec=/usr/local/bin/simorgh-island
+D
+
+mkdir -p config/includes.chroot/usr/share/applications
+for app in "WhatsApp|https://web.whatsapp.com" "Telegram|https://web.telegram.org" "ChatGPT|https://chatgpt.com" "Claude|https://claude.ai" "Gemini|https://gemini.google.com" "Grok|https://grok.com" "Copilot|https://copilot.microsoft.com"; do
+  name=${app%%|*}; url=${app#*|}
+  cat > config/includes.chroot/usr/share/applications/simorgh-${name,,}.desktop <<D
+[Desktop Entry]
+Type=Application
+Name=$name
+Exec=chromium --app=$url
+Icon=internet-chat
+Categories=Network;
+D
+done
+
+mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/xdg/autostart config/includes.chroot/etc/simorgh
+cat > config/includes.chroot/etc/simorgh/picom.conf <<'P'
+backend = "glx";
+blur-method = "dual_kawase";
+blur-strength = 5;
+corner-radius = 14;
+rounded-corners-exclude = [ "window_type = 'desktop'", "window_type = 'dock'" ];
+opacity-rule = [ "88:class_g = 'Xfce4-terminal'", "90:class_g = 'Thunar'" ];
+P
+cat > config/includes.chroot/usr/local/bin/simorgh-glass <<'G'
+#!/bin/sh
+sleep 3
+P=/panels/panel-1
+xfconf-query -c xfce4-panel -p $P/background-style -n -t int -s 1
+xfconf-query -c xfce4-panel -p $P/background-rgba -n -a -t double -t double -t double -t double -s 1 -s 1 -s 1 -s 0.25
+xfconf-query -c xfwm4 -p /general/use_compositing -s false
+picom --config /etc/simorgh/picom.conf || xfconf-query -c xfwm4 -p /general/use_compositing -s true
+G
+chmod +x config/includes.chroot/usr/local/bin/simorgh-glass
+cat > config/includes.chroot/etc/xdg/autostart/simorgh-glass.desktop <<'D'
+[Desktop Entry]
+Type=Application
+Name=Simorgh Liquid Glass
+Exec=/usr/local/bin/simorgh-glass
+D
+
+S=config/includes.chroot/usr/share/sounds/simorgh
+mkdir -p $S/stereo config/includes.chroot/usr/local/bin config/includes.chroot/etc/xdg/autostart
+printf '[Sound Theme]\nName=Simorgh\nDirectories=stereo\n\n[stereo]\nOutputProfile=stereo\n' > $S/index.theme
+cat > config/hooks/normal/9300-tones.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+python3 - /usr/share/sounds/simorgh/stereo <<'PY'
+import math, struct, sys, wave
+def make(path, notes, length):
+    r = 44100
+    buf = [0.0] * int(r * length)
+    for start, f in notes:
+        for n in range(int(start * r), len(buf)):
+            t = n / r - start
+            buf[n] += 0.25 * min(1, t / 0.01) * math.exp(-6 * t) * math.sin(2 * math.pi * f * t)
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+        w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x)) * 32767)) for x in buf))
+d = sys.argv[1]
+ring = [(b + i * 0.15, f) for b in (0, 1.2) for i, f in enumerate([659, 784, 988, 784, 1047])]
+make(d + '/phone-incoming-call.wav', ring, 3.0)
+make(d + '/message-new-instant.wav', [(0, 880), (0.12, 1319)], 0.8)
+PY
+HOOK
+chmod +x config/hooks/normal/9300-tones.hook.chroot
+cat > config/includes.chroot/usr/local/bin/simorgh-notify-sound <<'N'
+#!/bin/sh
+gsettings set org.gnome.desktop.sound theme-name simorgh 2>/dev/null
+xfconf-query -c xsettings -p /Net/SoundThemeName -n -t string -s simorgh
+dbus-monitor "interface='org.freedesktop.Notifications',member='Notify'" |
+while read -r line; do
+  case "$line" in *member=Notify*) paplay /usr/share/sounds/simorgh/stereo/message-new-instant.wav & ;; esac
+done
+N
+chmod +x config/includes.chroot/usr/local/bin/simorgh-notify-sound
+cat > config/includes.chroot/etc/xdg/autostart/simorgh-notify-sound.desktop <<'D'
+[Desktop Entry]
+Type=Application
+Name=Simorgh Notification Sound
+Exec=/usr/local/bin/simorgh-notify-sound
+D
+
+mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/systemd/system config/includes.chroot/etc/xdg/autostart
+cat > config/hooks/normal/9400-usb.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+python3 - /usr/share/sounds/simorgh/stereo <<'PY'
+import math, struct, sys, wave
+def make(path, notes):
+    r = 44100
+    buf = [0.0] * int(r * 0.9)
+    for i, f in enumerate(notes):
+        for n in range(int(i * 0.14 * r), len(buf)):
+            t = n / r - i * 0.14
+            buf[n] += 0.25 * min(1, t / 0.01) * math.exp(-9 * t) * math.sin(2 * math.pi * f * t)
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+        w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x)) * 32767)) for x in buf))
+for name, notes in [('device-added', [523, 784]), ('device-removed', [784, 523]),
+                    ('device-failed', [330, 330, 220]), ('dialog-error', [220, 185])]:
+    make(sys.argv[1] + '/' + name + '.wav', notes)
+PY
+systemctl enable simorgh-usbfail.service
+HOOK
+chmod +x config/hooks/normal/9400-usb.hook.chroot
+cat > config/includes.chroot/etc/systemd/system/simorgh-usbfail.service <<'U'
+[Unit]
+Description=Flag failed USB connections
+[Service]
+ExecStart=/bin/sh -c 'journalctl -kf -n0 | while read -r l; do case "$l" in *"unable to enumerate USB"*) date +%%s%%N > /run/simorgh-usb-fail ;; esac; done'
+[Install]
+WantedBy=multi-user.target
+U
+cat > config/includes.chroot/usr/local/bin/simorgh-usb-sound <<'N'
+#!/bin/sh
+D=/usr/share/sounds/simorgh/stereo
+xfconf-query -c xsettings -p /Net/EnableEventSounds -n -t bool -s true
+( last=$(cat /run/simorgh-usb-fail 2>/dev/null)
+  while sleep 2; do
+    now=$(cat /run/simorgh-usb-fail 2>/dev/null)
+    [ "$now" != "$last" ] && paplay $D/device-failed.wav
+    last=$now
+  done ) &
+udevadm monitor --udev --subsystem-match=usb/usb_device |
+while read -r line; do
+  case "$line" in
+    *" add "*) paplay $D/device-added.wav & ;;
+    *" remove "*) paplay $D/device-removed.wav & ;;
+  esac
+done
+N
+chmod +x config/includes.chroot/usr/local/bin/simorgh-usb-sound
+cat > config/includes.chroot/etc/xdg/autostart/simorgh-usb-sound.desktop <<'D'
+[Desktop Entry]
+Type=Application
+Name=Simorgh USB Sounds
+Exec=/usr/local/bin/simorgh-usb-sound
+D
+
+mkdir -p config/includes.chroot/etc/systemd/system
+cat > config/hooks/normal/9500-shutdown.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+python3 - /usr/share/sounds/simorgh-shutdown.wav <<'PY'
+import math, struct, sys, wave
+r = 44100
+buf = [0.0] * int(r * 1.8)
+for i, f in enumerate([783.99, 659.25, 523.25, 392.0]):
+    for n in range(int(i * 0.2 * r), len(buf)):
+        t = n / r - i * 0.2
+        buf[n] += 0.22 * min(1, t / 0.02) * math.exp(-3 * t) * min(1, (len(buf) - n) / 2000) * math.sin(2 * math.pi * f * t)
+with wave.open(sys.argv[1], 'wb') as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+    w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x)) * 32767)) for x in buf))
+PY
+systemctl enable simorgh-shutdown-sound.service
+HOOK
+chmod +x config/hooks/normal/9500-shutdown.hook.chroot
+cat > config/includes.chroot/etc/systemd/system/simorgh-shutdown-sound.service <<'U'
+[Unit]
+Description=Simorgh shutdown sound
+After=sound.target alsa-restore.service
+Before=display-manager.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=-/usr/bin/aplay -q /usr/share/sounds/simorgh-shutdown.wav
+TimeoutStopSec=6
+[Install]
+WantedBy=multi-user.target
+U
+
+mkdir -p config/includes.chroot/etc/systemd/system config/includes.chroot/etc/lightdm/lightdm.conf.d
+cat > config/hooks/normal/9600-sign.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+python3 - /usr/share/sounds <<'PY'
+import math, struct, sys, wave
+def make(path, notes):
+    r = 44100
+    buf = [0.0] * int(r * 1.1)
+    for i, f in enumerate(notes):
+        for n in range(int(i * 0.16 * r), len(buf)):
+            t = n / r - i * 0.16
+            buf[n] += 0.25 * min(1, t / 0.015) * math.exp(-5 * t) * min(1, (len(buf) - n) / 2000) * math.sin(2 * math.pi * f * t)
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+        w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x)) * 32767)) for x in buf))
+make(sys.argv[1] + '/simorgh-signin.wav', [587.33, 880, 1174.66])
+make(sys.argv[1] + '/simorgh-signout.wav', [1174.66, 880, 587.33])
+PY
+systemctl enable simorgh-boot-sound.service
+HOOK
+chmod +x config/hooks/normal/9600-sign.hook.chroot
+cat > config/includes.chroot/etc/systemd/system/simorgh-boot-sound.service <<'U'
+[Unit]
+Description=Simorgh startup sound
+After=sound.target alsa-restore.service
+Before=display-manager.service
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/aplay -q /usr/share/sounds/simorgh-startup.wav
+TimeoutStartSec=8
+[Install]
+WantedBy=multi-user.target
+U
+printf '[Seat:*]\nsession-cleanup-script=/usr/bin/aplay -q /usr/share/sounds/simorgh-signout.wav\n' > config/includes.chroot/etc/lightdm/lightdm.conf.d/60-simorgh-sound.conf
+
+cat > config/hooks/normal/9700-question.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+python3 - /usr/share/sounds/simorgh/stereo/dialog-question.wav <<'PY'
+import math, struct, sys, wave
+r = 44100
+buf = [0.0] * int(r * 0.7)
+for i, f in enumerate([659.25, 987.77]):
+    for n in range(int(i * 0.18 * r), len(buf)):
+        t = n / r - i * 0.18
+        buf[n] += 0.28 * min(1, t / 0.01) * math.exp(-8 * t) * math.sin(2 * math.pi * f * t)
+with wave.open(sys.argv[1], 'wb') as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+    w.writeframes(b''.join(struct.pack('<h', int(x * 32767)) for x in buf))
+PY
+HOOK
+chmod +x config/hooks/normal/9700-question.hook.chroot
+
+mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/xdg/autostart config/includes.chroot/usr/share/applications
+cat > config/includes.chroot/usr/local/bin/simorgh-azan <<'AZAN'
+#!/usr/bin/env python3
+import datetime as dt, math, os, subprocess, sys, time
+# Default: Tehran. Override in ~/.config/simorgh-azan with "latitude longitude"
+LAT, LON = 35.6892, 51.3890
+try:
+    LAT, LON = map(float, open(os.path.expanduser('~/.config/simorgh-azan')).read().split())
+except (OSError, ValueError):
+    pass
+rad, deg = math.radians, math.degrees
+
+def times(day):
+    n = day.toordinal() - dt.date(2000, 1, 1).toordinal()
+    g = rad((357.529 + 0.98560028*n) % 360)
+    q = (280.459 + 0.98564736*n) % 360
+    L = rad(q + 1.915*math.sin(g) + 0.020*math.sin(2*g))
+    e = rad(23.439 - 0.00000036*n)
+    decl = math.asin(math.sin(e)*math.sin(L))
+    ra = deg(math.atan2(math.cos(e)*math.sin(L), math.cos(L))) % 360
+    eqt = ((q - ra + 180) % 360 - 180) / 15
+    tz = dt.datetime.combine(day, dt.time(12)).astimezone().utcoffset().total_seconds() / 3600
+    noon = 12 + tz - LON/15 - eqt
+    def angle(a):
+        c = (-math.sin(rad(a)) - math.sin(decl)*math.sin(rad(LAT))) / (math.cos(decl)*math.cos(rad(LAT)))
+        return deg(math.acos(c)) / 15
+    fmt = lambda h: '%02d:%02d' % divmod(round(h*60), 60)
+    # University of Tehran method: Fajr 17.7, Maghrib 4.5
+    return {'اذان صبح': fmt(noon - angle(17.7)), 'طلوع آفتاب': fmt(noon - angle(0.833)),
+            'اذان ظهر': fmt(noon), 'اذان مغرب': fmt(noon + angle(4.5))}
+
+def text():
+    return '\n'.join(f'{k}: {v}' for k, v in times(dt.date.today()).items())
+
+if '--print' in sys.argv:
+    print(text())
+elif '--show' in sys.argv:
+    subprocess.run(['zenity', '--info', '--title=اوقات شرعی', '--text=' + text()])
+else:
+    last = None
+    while True:
+        now = dt.datetime.now()
+        clock = now.strftime('%H:%M')
+        for name, t in times(now.date()).items():
+            if name.startswith('اذان') and t == clock and last != (now.date(), name):
+                last = (now.date(), name)
+                subprocess.run(['notify-send', '-u', 'critical', name, 'وقت اذانه'])
+                sound = os.path.expanduser('~/azan.mp3')
+                if os.path.exists(sound):
+                    subprocess.Popen(['cvlc', '--play-and-exit', sound])
+        time.sleep(20)
+AZAN
+chmod +x config/includes.chroot/usr/local/bin/simorgh-azan
+printf '[Desktop Entry]\nType=Application\nName=Simorgh Azan\nExec=/usr/local/bin/simorgh-azan\n' > config/includes.chroot/etc/xdg/autostart/simorgh-azan.desktop
+printf '[Desktop Entry]\nType=Application\nName=اوقات شرعی\nExec=/usr/local/bin/simorgh-azan --show\nIcon=appointment-soon\nCategories=Utility;\n' > config/includes.chroot/usr/share/applications/simorgh-azan.desktop
+
+mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/systemd/system config/includes.chroot/etc/xdg/autostart config/includes.chroot/usr/share/applications
+cat > config/includes.chroot/usr/local/bin/simorgh-screen <<'PY'
+#!/usr/bin/env python3
+import sys, gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, Gdk
+
+TEXTS = {
+ 'crash': ('#0067C0', ':(\n\nدفعه‌ی قبل سیمرغ درست خاموش نشد.\nبرای بستن، کلیک کن یا Esc بزن.'),
+ 'sos': ('#B00020', 'تماس اضطراری\n\nپلیس ۱۱۰    اورژانس ۱۱۵    آتش‌نشانی ۱۲۵\nاورژانس اجتماعی ۱۲۳    موبایل ۱۱۲\n\nاین کامپیوتر زنگ نمی‌زند. با تلفن تماس بگیر.'),
+}
+color, message = TEXTS[sys.argv[1]]
+win = Gtk.Window()
+label = Gtk.Label(label=message, justify=Gtk.Justification.CENTER)
+box = Gtk.EventBox(); box.add(label); win.add(box)
+css = Gtk.CssProvider()
+css.load_from_data(f'window{{background:{color}}} label{{color:#fff;font-size:28px}}'.encode())
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, 600)
+box.connect('button-press-event', Gtk.main_quit)
+win.connect('key-press-event', lambda w, e: e.keyval == Gdk.KEY_Escape and Gtk.main_quit())
+win.connect('destroy', Gtk.main_quit)
+win.fullscreen(); win.show_all(); Gtk.main()
+PY
+chmod +x config/includes.chroot/usr/local/bin/simorgh-screen
+cat > config/includes.chroot/etc/systemd/system/simorgh-crashcheck.service <<'U'
+[Unit]
+Description=Flag unclean shutdown
+After=systemd-journal-flush.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'log=$(journalctl -b -1 -n 30 -q 2>/dev/null); [ -n "$log" ] && ! echo "$log" | grep -q "Journal stopped" && touch /run/simorgh-crashed || true'
+[Install]
+WantedBy=multi-user.target
+U
+printf '#!/bin/sh\nsystemctl enable simorgh-crashcheck.service\n' > config/hooks/normal/9800-crash.hook.chroot
+chmod +x config/hooks/normal/9800-crash.hook.chroot
+printf '[Desktop Entry]\nType=Application\nName=Simorgh Blue Screen\nExec=sh -c "[ -e /run/simorgh-crashed ] && simorgh-screen crash"\n' > config/includes.chroot/etc/xdg/autostart/simorgh-bluescreen.desktop
+printf '[Desktop Entry]\nType=Application\nName=تماس اضطراری\nExec=simorgh-screen sos\nIcon=call-start\nCategories=Utility;\n' > config/includes.chroot/usr/share/applications/simorgh-sos.desktop
 
 lb build
 echo "ISO ready: $(pwd)/live-image-amd64.hybrid.iso"
