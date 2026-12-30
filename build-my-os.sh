@@ -11,7 +11,7 @@ lb config \
   --distribution trixie \
   --architectures amd64 \
   --archive-areas "main contrib non-free non-free-firmware" \
-  --iso-volume "SimorghOS" \
+  --iso-volume "Simorgh2" \
   --bootappend-live "boot=live components quiet splash locales=fa_IR.UTF-8 keyboard-layouts=us,ir timezone=Asia/Tehran"
 
 cat > config/package-lists/myos.list.chroot <<'LIST'
@@ -123,6 +123,12 @@ libreoffice-l10n-vi
 libreoffice-l10n-th
 libreoffice-l10n-he
 libreoffice-l10n-el
+gamemode
+conky-std
+gnome-calculator
+gnome-clocks
+gnome-maps
+xfce4-notes-plugin
 LIST
 
 mkdir -p config/includes.chroot/etc/fonts
@@ -627,6 +633,82 @@ printf '#!/bin/sh\nsystemctl enable simorgh-crashcheck.service\n' > config/hooks
 chmod +x config/hooks/normal/9800-crash.hook.chroot
 printf '[Desktop Entry]\nType=Application\nName=Simorgh Blue Screen\nExec=sh -c "[ -e /run/simorgh-crashed ] && simorgh-screen crash"\n' > config/includes.chroot/etc/xdg/autostart/simorgh-bluescreen.desktop
 printf '[Desktop Entry]\nType=Application\nName=تماس اضطراری\nExec=simorgh-screen sos\nIcon=call-start\nCategories=Utility;\n' > config/includes.chroot/usr/share/applications/simorgh-sos.desktop
+
+B=config/includes.chroot/usr/share/backgrounds
+mkdir -p $B config/includes.chroot/usr/local/bin config/includes.chroot/usr/share/applications config/includes.chroot/etc/default/grub.d config/includes.chroot/etc/lightdm
+cat > $B/simorgh-game.svg <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080" fill="#0B0221"/><circle cx="960" cy="620" r="260" fill="#FF2E88"/><rect y="640" width="1920" height="440" fill="#12043A"/><path stroke="#00F0FF" stroke-width="3" fill="none" d="M0 640H1920M0 700H1920M0 790H1920M0 920H1920M960 640L0 1080M960 640L480 1080M960 640V1080M960 640L1440 1080M960 640L1920 1080"/></svg>
+SVG
+cat > config/includes.chroot/usr/local/bin/simorgh-game <<'G'
+#!/bin/sh
+# Toggle gaming mode: neon wallpaper, no blur effects
+F="$HOME/.cache/simorgh-game"
+mkdir -p "$HOME/.cache"
+if [ -e "$F" ]; then rm "$F"; W=/usr/share/backgrounds/simorgh.svg; M="حالت گیمینگ خاموش شد"; simorgh-glass &
+else touch "$F"; W=/usr/share/backgrounds/simorgh-game.svg; M="حالت گیمینگ روشن شد"; pkill picom; xfconf-query -c xfwm4 -p /general/use_compositing -s false
+fi
+for p in $(xfconf-query -c xfce4-desktop -l | grep last-image); do xfconf-query -c xfce4-desktop -p "$p" -s "$W"; done
+notify-send "Simorgh 2" "$M"
+G
+chmod +x config/includes.chroot/usr/local/bin/simorgh-game
+printf '[Desktop Entry]\nType=Application\nName=حالت گیمینگ\nExec=simorgh-game\nIcon=applications-games\nCategories=Game;\n' > config/includes.chroot/usr/share/applications/simorgh-game.desktop
+cat > config/includes.chroot/etc/default/grub.d/simorgh2.cfg <<'C'
+GRUB_DISTRIBUTOR="Simorgh 2"
+GRUB_BACKGROUND=/usr/share/backgrounds/simorgh-grub.png
+GRUB_GFXMODE=auto
+GRUB_TIMEOUT=8
+C
+printf '[greeter]\nbackground=/usr/share/backgrounds/simorgh.svg\ntheme-name=Adwaita-dark\nfont-name=Vazirmatn 12\nposition=50%%,center 62%%,center\nclock-format=%%H:%%M\nindicators=~clock;~spacer;~session;~language;~a11y;~power\nkeyboard=onboard\n' > config/includes.chroot/etc/lightdm/lightdm-gtk-greeter.conf
+cat > config/hooks/normal/9900-simorgh2.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Simorgh 2"/' /usr/lib/os-release
+rsvg-convert -w 1920 -h 1080 /usr/share/backgrounds/simorgh.svg -o /usr/share/backgrounds/simorgh-grub.png
+# Optional extras: a failure here must not stop the build
+apt-get install -y onboard || echo "onboard skipped"
+echo "deb http://deb.debian.org/debian trixie-backports main contrib" > /etc/apt/sources.list.d/backports.list
+apt-get update && apt-get install -y -t trixie-backports scrcpy adb || echo "scrcpy skipped"
+HOOK
+chmod +x config/hooks/normal/9900-simorgh2.hook.chroot
+
+mkdir -p config/includes.chroot/etc/simorgh config/includes.chroot/etc/xdg/autostart config/includes.chroot/usr/share/icons/hicolor/scalable/apps
+cat > config/includes.chroot/etc/simorgh/conky.conf <<'C'
+conky.config = { alignment = 'top_left', gap_x = 30, gap_y = 60, own_window = true, own_window_type = 'desktop',
+  own_window_argb_visual = true, own_window_argb_value = 90, double_buffer = true, use_xft = true,
+  font = 'Vazirmatn:size=12', default_color = 'white', update_interval = 2, minimum_width = 240 }
+conky.text = [[
+${font Vazirmatn:bold:size=34}${time %H:%M}${font}
+${time %A %d %B}
+CPU ${cpu}%  ${cpubar 8}
+RAM ${memperc}%  ${membar 8}
+Disk ${fs_used_perc /}%  ${fs_bar 8 /}
+]]
+C
+printf '[Desktop Entry]\nType=Application\nName=Simorgh Widgets\nExec=sh -c "sleep 4; conky -c /etc/simorgh/conky.conf"\n' > config/includes.chroot/etc/xdg/autostart/simorgh-widgets.desktop
+icon() { printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="%s"/>%s</svg>' "$2" "$3" > config/includes.chroot/usr/share/icons/hicolor/scalable/apps/$1.svg; }
+icon simorgh-game "#3A0CA3" '<rect x="10" y="22" width="44" height="22" rx="11" fill="#00F0FF"/><circle cx="43" cy="33" r="4" fill="#FF2E88"/><path d="M17 33h12M23 27v12" stroke="#3A0CA3" stroke-width="4"/>'
+icon simorgh-azan "#1F6F78" '<circle cx="32" cy="32" r="18" fill="#FFE8B0"/><circle cx="40" cy="27" r="16" fill="#1F6F78"/>'
+icon simorgh-sos "#B00020" '<path d="M27 12h10v15h15v10H37v15H27V37H12V27h15z" fill="#fff"/>'
+cat > config/hooks/normal/9950-brand.hook.chroot <<'HOOK'
+#!/bin/sh
+set -e
+for n in game azan sos; do
+  f=/usr/share/applications/simorgh-$n.desktop
+  [ -f $f ] && sed -i "s/^Icon=.*/Icon=simorgh-$n/" $f
+done
+# Own look for the installer; skipped if the Debian branding is missing
+B=/etc/calamares/branding
+if [ -d $B/debian ]; then
+  cp -r $B/debian $B/simorgh
+  sed -i -E 's/^(componentName:).*/\1 simorgh/; s/^( +(productName|shortProductName|versionedName|shortVersionedName|bootloaderEntryName):).*/\1 "Simorgh 2"/' $B/simorgh/branding.desc
+  for k in productLogo productIcon; do
+    f=$(sed -n -E "s/^ +$k: *\"?([^\" ]+).*/\1/p" $B/simorgh/branding.desc)
+    case "$f" in *.png) rsvg-convert -w 256 -h 256 /usr/share/plymouth/themes/simorgh/logo.svg -o $B/simorgh/$f ;; esac
+  done
+  sed -i 's/^branding:.*/branding: simorgh/' /etc/calamares/settings.conf
+fi
+HOOK
+chmod +x config/hooks/normal/9950-brand.hook.chroot
 
 lb build
 echo "ISO ready: $(pwd)/live-image-amd64.hybrid.iso"
